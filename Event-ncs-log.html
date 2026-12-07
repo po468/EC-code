@@ -241,6 +241,7 @@ button.small { padding: 4px 10px; font-size: 0.85rem; }
       </label>
       <button id="exportCsvBtn" class="secondary">Export Log as CSV</button>
       <button id="exportIcs214Btn" class="secondary">Export ICS-214 (Printable)</button>
+      <button id="exportFlmsgBtn" class="secondary">Export flmsg .214</button>
       <button id="clearBtn" class="danger">Clear All Data</button>
     </div>
   </div>
@@ -706,6 +707,78 @@ function exportICS214() {
   showToast('ICS-214 opened');
 }
 
+function flmsgField(tag, content) {
+  const c = String(content || '');
+  return `:${tag}:${c.length} ${c}`;
+}
+
+function exportFlmsg214() {
+  const sortedLogs = [...state.logs].sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+  const now = new Date();
+  const dat = (state.eventDate || localDateISO()).replace(/\//g, '-');
+  const hh = String(now.getHours()).padStart(2, '0');
+  const mm = String(now.getMinutes()).padStart(2, '0');
+  const tim = `${hh}${mm}L`;
+
+  // hdr_ed style timestamp: callsign + YYYYMMDDHHMMSS
+  const y = now.getFullYear();
+  const mo = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  const h = String(now.getHours()).padStart(2, '0');
+  const mi = String(now.getMinutes()).padStart(2, '0');
+  const s = String(now.getSeconds()).padStart(2, '0');
+  const hdrContent = `N3WS ${y}${mo}${d}${h}${mi}${s}`;
+
+  const lines = [];
+  lines.push('<flmsg>4.0.24');
+  lines.push(`:hdr_ed:${hdrContent.length} `);
+  lines.push(hdrContent);
+  lines.push('<ics214>');
+
+  if (state.eventName) lines.push(flmsgField('inc', state.eventName));
+  lines.push(flmsgField('dat', dat));
+  lines.push(flmsgField('tim', tim));
+
+  // Operational period (use event date)
+  if (state.eventDate) lines.push(flmsgField('opp', state.eventDate));
+
+  // Unit name / designator and unit leader
+  if (state.homeAgency) lines.push(flmsgField('und', state.homeAgency));
+  if (state.ncsName) lines.push(flmsgField('unl', state.ncsName));
+
+  const pre = state.ncsName || '';
+  if (pre) lines.push(flmsgField('pre', pre));
+
+  // Personnel roster (only non-empty)
+  state.volunteers.forEach((v, i) => {
+    if (v.name) lines.push(flmsgField(`nam[${i}]`, v.name));
+    if (v.role) lines.push(flmsgField(`pos[${i}]`, v.role));
+    if (v.contact) lines.push(flmsgField(`hom[${i}]`, v.contact));
+  });
+
+  // Activity log (only non-empty, chronological)
+  sortedLogs.forEach((l, i) => {
+    const t = formatTime24(l.timestamp);
+    let desc = l.description || '';
+    if (l.type && l.type !== 'general') desc = `[${l.type.toUpperCase()}] ${desc}`;
+    if (l.bib) desc += ` (bib:${l.bib})`;
+    const volName = volunteerNameFor(l);
+    if (volName) desc += ` [Vol: ${volName}]`;
+    if (t) lines.push(flmsgField(`at[${i}]`, t));
+    if (desc) lines.push(flmsgField(`ev[${i}]`, desc));
+  });
+
+  const data = lines.join('\n') + '\n';
+  const blob = new Blob([data], { type: 'text/plain' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  const name = (state.eventName || 'ncs-log').replace(/[^a-z0-9]+/gi, '-').toLowerCase();
+  a.download = `${name}.214`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  showToast('flmsg .214 exported');
+}
+
 function importJSON(file) {
   const reader = new FileReader();
   reader.onload = e => {
@@ -849,6 +922,7 @@ document.body.addEventListener('click', e => {
 document.getElementById('exportBtn').addEventListener('click', exportJSON);
 document.getElementById('exportCsvBtn').addEventListener('click', exportCSV);
 document.getElementById('exportIcs214Btn').addEventListener('click', exportICS214);
+document.getElementById('exportFlmsgBtn').addEventListener('click', exportFlmsg214);
 document.getElementById('importFile').addEventListener('change', e => {
   if (e.target.files[0]) importJSON(e.target.files[0]);
   e.target.value = '';
